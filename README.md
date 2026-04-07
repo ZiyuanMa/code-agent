@@ -1,6 +1,6 @@
 # code_agent
 
-A Python agent runtime built on [Deep Agents](https://github.com/langchain-ai/langgraph) + LangChain/LangGraph, extending Claude Code's core features.
+A coding agent built on Deep Agents + Langchain/LangGraph, extending Claude Code's core features.
 
 ## Extensions from Claude Code
 
@@ -21,7 +21,7 @@ from code_agent import AgentConfig, build_agent
 
 config = AgentConfig(
     repo_root="/path/to/your/repo",
-    model="claude-sonnet-4-20250514",
+    model="claude-3-7-sonnet-20250219",
 )
 
 agent = build_agent(config)
@@ -30,21 +30,46 @@ result = agent.invoke({"messages": [{"role": "user", "content": "Explain the cod
 
 ## Configuration
 
+All configuration is managed by instantiating the `AgentConfig` dataclass and passing it to `build_agent()`. 
+
+### Core Parameters
+
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `repo_root` | `Path \| str` | *(required)* | Working repository root path |
-| `model` | `str` | *(required)* | Model identifier |
-| `checkpoint_backend` | `str` | `"memory"` | `"memory"` or `"postgres"` |
-| `store_backend` | `str` | `"memory"` | Memory store backend |
-| `postgres_dsn` | `str \| None` | `None` | Postgres connection string |
-| `mcp_config_path` | `Path \| str \| None` | `None` | MCP config file path |
-| `auto_memory_enabled` | `bool` | `True` | Enable auto memory extraction |
-| `tool_result_budget_limit` | `int` | `50_000` | Per-message tool result budget (chars) |
-| `tool_result_preview_size` | `int` | `2_000` | Preview size for persisted results |
-| `enable_default_subagents` | `bool` | `True` | Enable built-in sub-agents |
-| `interrupt_on` | `dict[str, bool]` | *(see below)* | Human approval gates |
+| `repo_root` | `Path \| str` | *(required)* | Path to the target repository workspace where the agent operates. |
+| `model` | `str` | *(required)* | LLM identifier (e.g., `"claude-3-7-sonnet-20250219"`). |
+| `agent_name` | `str` | `"langgraph-agent"` | Identifier for the agent instance. |
+| `user_id` | `str` | `"default-user"` | Identifier for the user, utilized for isolating user-specific memory. |
+
+### Memory & Persistence
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `checkpoint_backend` | `str` | `"memory"` | Backend for session checkpointing (`"memory"` or `"postgres"`). Used for session resume. |
+| `store_backend` | `str` | `"memory"` | Backend for LangGraph store-based memory (`"memory"` or `"postgres"`). |
+| `postgres_dsn` | `str \| None` | `None` | Postgres connection string (required if backend is "postgres"). |
+| `auto_memory_enabled` | `bool` | `True` | Toggles automatic memory extraction to the `.claude/projects/` directory. |
+
+### Limits & Context Protection
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `tool_output_max_chars` | `int` | `12_000` | Maximum character limit for a single tool output. |
+| `tool_result_budget_limit` | `int` | `50_000` | Global per-turn character limit for all tools combined. Oversized outputs are persisted to disk to protect prompt cache. |
+| `tool_result_preview_size` | `int` | `2_000` | Character count for the truncated preview left in context when a tool output is persisted to disk. |
+
+### Integrations & Execution
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `enable_default_subagents` | `bool` | `True` | Toggles built-in orchestrator sub-agents (`researcher`, `editor`, `verifier`). |
+| `mcp_config_path` | `Path \| str \| None` | `None` | Path to your MCP server configuration file to load external tool servers. |
+| `scratch_dir` | `Path \| str \| None` | `None` | Custom path for scratch files (defaults to `.code_agent/scratch` within `repo_root`). |
+| `interrupt_on` | `dict[str, bool]` | *(see below)* | Map of tool names to boolean flags indicating which tools require human approval. |
 
 ### Default Interrupt Gates
+
+When the agent attempts to use the following tools, execution will pause and request human approval:
 
 ```python
 {
@@ -53,81 +78,43 @@ result = agent.invoke({"messages": [{"role": "user", "content": "Explain the cod
     "execute": True,
     "task": True,
     "compact_conversation": True,
+    "web_search": False,
+    "fetch_url": False,
+    "http_request": False,
 }
 ```
 
-## Architecture
+## Operational Mechanisms
 
-```
-code_agent/
-├── app.py                  # Agent factory (build_agent)
-├── config.py               # AgentConfig dataclass
-├── backends/
-│   ├── policy.py           # Backend routing policy
-│   └── workspace.py        # CompositeBackend: workspace + memory + auto_memory
-├── context/
-│   ├── assembler.py        # ContextSnapshot: agent_role, memory_paths, dynamic_prompt
-│   └── system_prompt.py    # System prompt builder + MEMORY_GUIDANCE injection
-├── memory/
-│   ├── bootstrap.py        # Memory file initialization + path resolution
-│   └── templates.py        # Memory templates + MEMORY_GUIDANCE
-├── runtime/
-│   ├── middleware.py       # DynamicPromptMiddleware, ToolResultBudgetMiddleware
-│   ├── tool_result_budget.py  # ContentReplacementState, per-message budget enforcement
-│   ├── persistence.py      # Checkpointer factory + budget state sidecar
-│   └── store.py            # Store backend factory (InMemory / Postgres)
-├── tools/
-│   └── builtin.py          # ask_user, extract_memory, web_search, fetch_url, http_request
-├── mcp/
-│   └── adapter.py          # MCP server → LangChain tool adapter
-├── skills/
-│   └── __init__.py         # Project/user skill loading
-├── subagents/
-│   ├── defaults.py         # Researcher, editor, verifier specs
-│   ├── editor.py           # Code editing sub-agent
-│   ├── researcher.py       # Research sub-agent (web search, fetch, HTTP)
-│   └── verifier.py         # Verification sub-agent
-└── utils/
-    └── paths.py            # Virtual path normalization
-```
+The `code_agent` runtime coordinates multiple subsystems to emulate Claude Code's capabilities. Rather than a simple LLM loop, it relies on a layered pipeline to handle context, state, and tools.
 
-### Memory System
+### 1. Dynamic Context Management
+Before every LLM generation step, the **DynamicPromptMiddleware** intercepts the request to assemble a real-time "Context Snapshot". 
+It gathers:
+- The current repository state and active workspace constraints.
+- Any loaded developer Skills (from local `.claude/skills` or global configs).
+- Active project and user memories retrieved from the `Store` backends.
 
-```
-/memories/project.md    → LangGraph Store (InMemory or Postgres)
-/memories/user.md       → LangGraph Store
-/auto_memory/MEMORY.md  → Filesystem (~/.claude/projects/<slug>/memory/)
-/auto_memory/*.md       → Topic files (detailed content, linked from index)
-```
+This assembled context is dynamically injected into the system prompt. This ensures the LLM is always aware of the latest environmental changes without permanently polluting the rolling message history.
 
-Four memory types with frontmatter format:
+### 2. Hierarchical Memory System
+The memory subsystem operates on overlapping layers to separate concerns:
+- **Project & User Memory**: Handled by LangGraph's persistent Store (Memory or Postgres). These act as high-level directives with frontmatter (e.g., `type: feedback`, "Always use pytest").
+- **Auto-memory (Topic Files)**: Managed via filesystem markdown files under the `auto_memory_mount`. During conversations, the agent can use the `extract_memory` tool to generate isolated topic files containing facts learned about the codebase architecture.
+- **Mechanism**: At boot time, these layers are resolved into a unified, readable format. When the LLM decides to fetch or search memory, it queries these unified local documents rather than doing expensive RAG operations.
 
-```markdown
----
-name: "Use pytest for tests"
-description: User prefers pytest over unittest
-type: feedback
----
+### 3. Prompt Cache Protection (Tool Budgeting)
+To maintain optimal API Prompt Cache hit rates, the agent heavily restricts the volatility of the message lifecycle using a **Tool Result Budget**.
+- If a tool returns a massive string (e.g., reading a massive file or generating a huge log) that exceeds the `tool_result_budget_limit`, the **ToolResultBudgetMiddleware** intercepts it.
+- **Mechanism**: The oversized content is offloaded to a persistent disk location. In the actual conversation history payload sent to the LLM, the content is swapped out with a small, truncated preview.
+- To prevent prompt cache invalidation on subsequent turns, a `ContentReplacementState` records these replacements. Once an ID is flagged and replaced, its state is frozen. It will strictly inject the exact same replacement string in all future API calls, ensuring the early token sequence never shifts.
 
-The user prefers pytest for running tests. Always use `pytest` command.
-```
-
-### Context Management
-
-**Tool Result Budget** — When tool outputs exceed the per-message budget (default 50K chars), large results are persisted to disk and replaced with a preview in context. Replacement decisions are tracked via `ContentReplacementState` to ensure prompt cache stability across turns:
-
-- **seen_ids** — Every processed tool_call_id; once seen, fate is frozen
-- **replacements** — Cached preview strings for replaced results (zero I/O re-application)
-
-This prevents the wire-format from changing between turns, which would break prompt cache.
-
-### Middleware Pipeline
-
-```
-DynamicPromptMiddleware      → Injects runtime context each turn
-ToolResultBudgetMiddleware   → Enforces per-message tool output budget
-SummarizationMiddleware      → Deep Agents conversation summarization
-```
+### 4. Middleware Execution Lifecycle
+Every multi-turn loop passes through a precise sequence of runtime gates:
+1. **Context Initialization**: The prompt is hydrated with filesystem and memory states.
+2. **Execution & Routing**: The LLM outputs tool calls. These calls are routed to the workspace backend, MCP adapters (for external servers), or deeply-nested Sub-agents (like the builtin `researcher` or `editor`).
+3. **Interruption Policy**: If a tool is listed in the `interrupt_on` config and explicitly marked as `True`, graph execution halts, emitting a signal to wait for human approval before proceeding.
+4. **Budgeting & Payload Assembly**: Tool results are captured, truncated if necessary, and folded back into the `deepagents` runtime memory graph, preparing the prompt for the next cycle.
 
 ## License
 
