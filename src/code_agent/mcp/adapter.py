@@ -4,9 +4,11 @@ import asyncio
 import importlib
 import inspect
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from ..config import AgentConfig
 
 
 @dataclass(slots=True)
@@ -58,9 +60,6 @@ def _classify_tool_name(name: str) -> tuple[bool, bool]:
         if verb in lower:
             return True, False
     return False, True
-
-
-from ..config import AgentConfig
 
 
 def _normalize_connection(connection: dict[str, Any]) -> dict[str, Any]:

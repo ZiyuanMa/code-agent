@@ -14,7 +14,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from deepagents.middleware._utils import append_to_system_message
 from langchain_core.messages import AIMessage, ToolMessage
 
 try:

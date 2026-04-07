@@ -86,7 +86,10 @@ def build_http_request_tool() -> Any | None:
         headers: dict[str, str] | None = None,
         body: str | None = None,
     ) -> str:
-        """Make an HTTP request to a given URL.  method defaults to GET; body is used for POST/PUT."""
+        """Make an HTTP request to a given URL.
+
+        Method defaults to GET; body is used for POST/PUT.
+        """
         try:
             response = requests.request(
                 method=method.upper(),

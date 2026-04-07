@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from deepagents.backends.protocol import SandboxBackendProtocol
 
 from ..config import AgentConfig
 from ..memory.bootstrap import resolve_auto_memory_dir
@@ -14,8 +17,6 @@ from .workspace import (
     build_execute_backend,
     build_workspace_backend,
 )
-
-from deepagents.backends.protocol import SandboxBackendProtocol
 
 
 def _normalize_relative_path(path: Path, repo_root: Path) -> str:

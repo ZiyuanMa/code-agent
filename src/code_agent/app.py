@@ -13,8 +13,8 @@ from .memory.bootstrap import (
     build_memory_paths,
     seed_store_memory,
 )
-from .runtime.persistence import build_checkpointer
 from .runtime.middleware import build_middlewares
+from .runtime.persistence import build_checkpointer
 from .runtime.store import build_store
 from .skills import load_skills
 from .subagents.defaults import build_default_subagents

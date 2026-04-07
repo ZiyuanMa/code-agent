@@ -39,7 +39,8 @@ AUTO_MEMORY_TEMPLATE = """# Auto Memory
 # Memory guidance injected into system prompt
 MEMORY_GUIDANCE = """## Memory System
 
-You have a persistent, file-based memory system to remember important information across conversations.
+You have a persistent, file-based memory system to remember important
+information across conversations.
 
 ### Memory Directory
 
@@ -53,7 +54,8 @@ Save memory when:
 - The user explicitly asks you to "remember" or "forget" something
 - The user gives feedback about your approach ("don't do X", "keep doing Y", "yes exactly")
 - You learn something important about the user (role, preferences, knowledge)
-- You learn something important about the project (goals, deadlines, context not derivable from code)
+- You learn something important about the project
+  (goals, deadlines, context not derivable from code)
 - You discover useful external resources (Linear projects, Slack channels, dashboards)
 
 ### Memory Types

@@ -2,6 +2,33 @@
 
 A coding agent built on Deep Agents + Langchain/LangGraph, extending Claude Code's core features.
 
+## Development
+
+This project uses a standard `src` layout.
+
+```text
+.
+├── pyproject.toml
+├── README.md
+├── src/
+│   └── code_agent/
+└── tests/
+```
+
+Set up a local virtual environment and install the package in editable mode:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Run the test suite with:
+
+```bash
+pytest -q
+```
+
 ## Extensions from Claude Code
 
 | Feature | Source | Description |
